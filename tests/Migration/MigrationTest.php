@@ -32,11 +32,11 @@ final class MigrationTest extends KernelTestCase
         $application->setAutoExit(false);
         $application->setCatchExceptions(false);
 
-        $this->runCommand($application, 'doctrine:database:drop', [
+        $this->runConsoleCommand($application, 'doctrine:database:drop', [
             '--force' => true,
             '--quiet' => true,
         ]);
-        $this->runCommand($application, 'doctrine:migrations:migrate', [
+        $this->runConsoleCommand($application, 'doctrine:migrations:migrate', [
             '--no-interaction'       => true,
             '--allow-no-migration'   => true,
             '-v'                     => true,
@@ -51,7 +51,7 @@ final class MigrationTest extends KernelTestCase
     /**
      * @param array<string, mixed> $arguments
      */
-    private function runCommand(Application $application, string $command, array $arguments): void
+    private function runConsoleCommand(Application $application, string $command, array $arguments): void
     {
         $arguments['command'] = $command;
 
