@@ -161,7 +161,7 @@ final class IdToUuidMigrationTest extends KernelTestCase
         self::assertCount(3, $result);
 
         foreach ($result as $data) {
-            self::assertFalse(36 === \strlen($data['id']));
+            self::assertFalse(36 === \strlen((string) $data['id']));
         }
     }
 }
