@@ -95,6 +95,7 @@ final class IdToUuidMigration implements LoggerAwareInterface
 
         $this->findForeignKeys();
         $this->findIndexes();
+        $this->assertNoOrphanedForeignKeys();
         $this->addUuidFields();
         $this->generateUuidsToReplaceIds();
         $this->addThoseUuidsToTablesWithFK();
@@ -104,7 +105,7 @@ final class IdToUuidMigration implements LoggerAwareInterface
         $this->deletePrimaryKeys();
         $this->recreateIdFields();
         $this->syncIdFields();
-        $this->dropTemporyForeignKeyUuidFields();
+        $this->dropTemporaryForeignKeyUuidFields();
         $this->dropIdPrimaryKeyAndSetUuidToPrimaryKey();
         $this->restoreConstraintsAndIndexes();
     }
@@ -177,7 +178,7 @@ final class IdToUuidMigration implements LoggerAwareInterface
             }
         }
 
-        if (0 === \count($this->foreignKeys)) {
+        if (0 === \count($this->indexes)) {
             $this->info('No indexes detected');
 
             return;
@@ -187,6 +188,34 @@ final class IdToUuidMigration implements LoggerAwareInterface
 
         foreach ($this->indexes as $meta) {
             $this->section('  * '.$meta['table'].'.'.implode('|', $meta['columns']));
+        }
+    }
+
+    private function assertNoOrphanedForeignKeys(): void
+    {
+        foreach ($this->foreignKeys as $foreignKey) {
+            $orphans = $this->connection->fetchFirstColumn(\sprintf(
+                'SELECT DISTINCT child.%1$s FROM %2$s child LEFT JOIN %3$s parent ON child.%1$s = parent.%4$s WHERE child.%1$s IS NOT NULL AND parent.%4$s IS NULL',
+                $foreignKey['key'],
+                $foreignKey['table'],
+                $this->table,
+                $this->idField
+            ));
+
+            if ([] === $orphans) {
+                continue;
+            }
+
+            throw new RuntimeException(\sprintf(
+                'Unable to migrate %s.%s: %s.%s references %d id(s) missing in %s (e.g. %s). No changes were made.',
+                $this->table,
+                $this->idField,
+                $foreignKey['table'],
+                $foreignKey['key'],
+                \count($orphans),
+                $this->table,
+                implode(', ', \array_slice($orphans, 0, 5))
+            ));
         }
     }
 
@@ -402,7 +431,7 @@ final class IdToUuidMigration implements LoggerAwareInterface
         }
     }
 
-    private function dropTemporyForeignKeyUuidFields(): void
+    private function dropTemporaryForeignKeyUuidFields(): void
     {
         $this->section('Drop temporary foreign key uuid fields');
 
