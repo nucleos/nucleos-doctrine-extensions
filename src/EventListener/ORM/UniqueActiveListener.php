@@ -94,9 +94,14 @@ final class UniqueActiveListener
         ;
 
         foreach ($meta->getIdentifier() as $key) {
-            $qb->andWhere(\sprintf('e.%s != :%s', $key, $key))
-                ->setParameter($key, $this->propertyAccessor->getValue($entity, $key))
-            ;
+            $value = $this->propertyAccessor->getValue($entity, $key);
+
+            // Generated ids are still null on prePersist and `!= NULL` never matches in SQL.
+            if (null === $value) {
+                continue;
+            }
+
+            $qb->andWhere(\sprintf('e.%s != :%s', $key, $key))->setParameter($key, $value);
         }
 
         $this->addFieldFilter($qb, $entity, $uow);
