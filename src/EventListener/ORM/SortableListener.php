@@ -77,7 +77,7 @@ final class SortableListener
         $entity = $args->getObject();
 
         if ($entity instanceof PositionAware) {
-            $this->movePosition($args->getObjectManager(), $entity, -1);
+            $this->closeGap($args->getObjectManager(), $entity);
         }
     }
 
@@ -121,29 +121,52 @@ final class SortableListener
             $position = max($this->getNextPosition($em, $entity), $this->nextPendingPosition($em->getUnitOfWork(), $entity));
             $entity->setPosition($position);
         } elseif (null !== $oldPosition && $oldPosition !== $entity->getPosition()) {
-            $this->movePosition($em, $entity);
+            $this->shiftBetween($em, $entity, $oldPosition);
         }
     }
 
-    private function movePosition(EntityManagerInterface $em, PositionAware $entity, int $direction = 1): void
+    private function closeGap(EntityManagerInterface $em, PositionAware $entity): void
     {
-        $uow  = $em->getUnitOfWork();
-        $meta = $em->getClassMetadata(\get_class($entity));
-
         $qb = $em->createQueryBuilder()
-            ->update($meta->getName(), 'e')
-            ->set('e.position', 'e.position + '.$direction)
+            ->update($em->getClassMetadata(\get_class($entity))->getName(), 'e')
+            ->set('e.position', 'e.position - 1')
+            ->andWhere('e.position >= :position')
+            ->setParameter('position', $entity->getPosition())
         ;
 
-        if ($direction > 0) {
-            $qb->andWhere('e.position <= :position')->setParameter('position', $entity->getPosition());
-        } elseif ($direction < 0) {
-            $qb->andWhere('e.position >= :position')->setParameter('position', $entity->getPosition());
-        } else {
+        $this->addGroupFilter($qb, $entity, $em->getUnitOfWork());
+
+        $qb->getQuery()->execute();
+    }
+
+    private function shiftBetween(EntityManagerInterface $em, PositionAware $entity, int $oldPosition): void
+    {
+        $newPosition = $entity->getPosition();
+
+        if (null === $newPosition) {
             return;
         }
 
-        $this->addGroupFilter($qb, $entity, $uow);
+        if ($newPosition > $oldPosition) {
+            $this->shiftRange($em, $entity, '-', 'e.position > :from AND e.position <= :to', $oldPosition, $newPosition);
+
+            return;
+        }
+
+        $this->shiftRange($em, $entity, '+', 'e.position >= :from AND e.position < :to', $newPosition, $oldPosition);
+    }
+
+    private function shiftRange(EntityManagerInterface $em, PositionAware $entity, string $operator, string $range, int $from, int $to): void
+    {
+        $qb = $em->createQueryBuilder()
+            ->update($em->getClassMetadata(\get_class($entity))->getName(), 'e')
+            ->set('e.position', 'e.position '.$operator.' 1')
+            ->andWhere($range)
+            ->setParameter('from', $from)
+            ->setParameter('to', $to)
+        ;
+
+        $this->addGroupFilter($qb, $entity, $em->getUnitOfWork());
 
         $qb->getQuery()->execute();
     }

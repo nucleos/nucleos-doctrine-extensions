@@ -290,6 +290,26 @@ final class ListenerFunctionalTest extends KernelTestCase
         self::assertSame([0, 1], $positions);
     }
 
+    public function testSortableMovesItemDownWithoutDuplicatePositions(): void
+    {
+        $items = $this->persistSortableItems(4);
+
+        $items[0]->setPosition(2);
+        $this->em->flush();
+
+        self::assertSame([2, 0, 1, 3], $this->reloadSortablePositions($items));
+    }
+
+    public function testSortableMovesItemUpWithoutDuplicatePositions(): void
+    {
+        $items = $this->persistSortableItems(4);
+
+        $items[3]->setPosition(1);
+        $this->em->flush();
+
+        self::assertSame([0, 2, 3, 1], $this->reloadSortablePositions($items));
+    }
+
     public function testUniqueActiveDeactivatesOthers(): void
     {
         $first = new ActiveItem();
@@ -438,5 +458,38 @@ final class ListenerFunctionalTest extends KernelTestCase
 
         self::assertFalse($repository->find($inX->getId())?->isActive());
         self::assertTrue($repository->find($inY->getId())?->isActive());
+    }
+
+    /**
+     * @return list<SortableItem>
+     */
+    private function persistSortableItems(int $count): array
+    {
+        $items = [];
+
+        for ($i = 0; $i < $count; ++$i) {
+            $item = new SortableItem();
+            $this->em->persist($item);
+            $this->em->flush();
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    /**
+     * @param list<SortableItem> $items
+     *
+     * @return list<int|null>
+     */
+    private function reloadSortablePositions(array $items): array
+    {
+        $ids = array_map(static fn (SortableItem $i): ?int => $i->getId(), $items);
+        $this->em->clear();
+
+        return array_map(
+            fn (?int $id): ?int => $this->em->find(SortableItem::class, $id)?->getPosition(),
+            $ids
+        );
     }
 }
