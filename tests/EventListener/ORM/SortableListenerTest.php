@@ -15,7 +15,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreRemoveEventArgs;
-use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Nucleos\Doctrine\EventListener\ORM\SortableListener;
 use Nucleos\Doctrine\Tests\Fixtures\ClassWithAllProperties;
@@ -26,18 +25,6 @@ use stdClass;
 
 final class SortableListenerTest extends TestCase
 {
-    public function testGetSubscribedEvents(): void
-    {
-        $listener = new SortableListener();
-
-        self::assertSame([
-            Events::prePersist,
-            Events::preUpdate,
-            Events::preRemove,
-            Events::loadClassMetadata,
-        ], $listener->getSubscribedEvents());
-    }
-
     public function testPrePersistForInvalidClass(): void
     {
         $object = $this->createMock(stdClass::class);

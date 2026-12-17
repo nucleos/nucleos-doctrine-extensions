@@ -11,11 +11,10 @@ declare(strict_types=1);
 
 namespace Nucleos\Doctrine\EventListener\ORM;
 
-use Doctrine\Common\EventSubscriber;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping\ClassMetadata;
 
-abstract class AbstractListener implements EventSubscriber
+abstract class AbstractListener
 {
     final protected function createDateTimeField(ClassMetadata $metadata, string $field, bool $nullable): void
     {

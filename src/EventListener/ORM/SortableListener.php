@@ -11,13 +11,11 @@ declare(strict_types=1);
 
 namespace Nucleos\Doctrine\EventListener\ORM;
 
-use Doctrine\Common\EventSubscriber;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreRemoveEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
-use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\MappingException;
 use Doctrine\ORM\NonUniqueResultException;
 use Doctrine\ORM\QueryBuilder;
@@ -27,7 +25,7 @@ use Nucleos\Doctrine\Model\PositionAware;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\PropertyAccess\PropertyAccessor;
 
-final class SortableListener implements EventSubscriber
+final class SortableListener
 {
     private PropertyAccessor $propertyAccessor;
 
@@ -38,16 +36,6 @@ final class SortableListener implements EventSubscriber
         }
 
         $this->propertyAccessor = $propertyAccessor;
-    }
-
-    public function getSubscribedEvents(): array
-    {
-        return [
-            Events::prePersist,
-            Events::preUpdate,
-            Events::preRemove,
-            Events::loadClassMetadata,
-        ];
     }
 
     public function prePersist(PrePersistEventArgs $args): void

@@ -15,20 +15,10 @@ use DateTimeImmutable;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
-use Doctrine\ORM\Events;
 use Nucleos\Doctrine\Model\LifecycleAware;
 
 final class LifecycleDateListener extends AbstractListener
 {
-    public function getSubscribedEvents(): array
-    {
-        return [
-            Events::prePersist,
-            Events::preUpdate,
-            Events::loadClassMetadata,
-        ];
-    }
-
     public function prePersist(PrePersistEventArgs $args): void
     {
         $object = $args->getObject();

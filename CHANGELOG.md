@@ -18,7 +18,7 @@ All notable changes to this project will be documented in this file, in reverse 
 
 ### Removed
 
-- Nothing.
+- Remove `doctrine/common` dependency and `Doctrine\Common\EventSubscriber` from all listeners (`getSubscribedEvents()` is gone, register via `doctrine.event_listener` tags)
 
 ### Fixed
 

@@ -11,12 +11,10 @@ declare(strict_types=1);
 
 namespace Nucleos\Doctrine\EventListener\ORM;
 
-use Doctrine\Common\EventSubscriber;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
-use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\MappingException;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\ORM\UnitOfWork;
@@ -25,7 +23,7 @@ use Nucleos\Doctrine\Model\UniqueActiveAware;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\PropertyAccess\PropertyAccessor;
 
-final class UniqueActiveListener implements EventSubscriber
+final class UniqueActiveListener
 {
     private PropertyAccessor $propertyAccessor;
 
@@ -36,15 +34,6 @@ final class UniqueActiveListener implements EventSubscriber
         }
 
         $this->propertyAccessor = $propertyAccessor;
-    }
-
-    public function getSubscribedEvents(): array
-    {
-        return [
-            Events::prePersist,
-            Events::preUpdate,
-            Events::loadClassMetadata,
-        ];
     }
 
     public function prePersist(PrePersistEventArgs $args): void

@@ -16,7 +16,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
-use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Nucleos\Doctrine\EventListener\ORM\LifecycleDateListener;
 use Nucleos\Doctrine\Model\LifecycleAware;
@@ -30,17 +29,6 @@ use stdClass;
 
 final class LifecycleDateListenerTest extends TestCase
 {
-    public function testGetSubscribedEvents(): void
-    {
-        $listener = new LifecycleDateListener();
-
-        self::assertSame([
-            Events::prePersist,
-            Events::preUpdate,
-            Events::loadClassMetadata,
-        ], $listener->getSubscribedEvents());
-    }
-
     public function testPrePersist(): void
     {
         $object = $this->createMock(LifecycleAware::class);
