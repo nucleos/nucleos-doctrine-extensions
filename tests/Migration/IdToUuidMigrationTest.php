@@ -53,7 +53,6 @@ final class IdToUuidMigrationTest extends KernelTestCase
 
     /**
      * @param array<string, mixed> $orphan
-     *
      */
     #[DataProvider('provideMigrateAbortsOnOrphanedForeignKeyCases')]
     public function testMigrateAbortsOnOrphanedForeignKey(string $table, array $orphan, string $column): void
