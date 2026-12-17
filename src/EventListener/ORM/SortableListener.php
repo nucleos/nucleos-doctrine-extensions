@@ -28,6 +28,8 @@ final class SortableListener
 {
     private PropertyAccessor $propertyAccessor;
 
+    private ManagedEntityGroup $group;
+
     public function __construct(?PropertyAccessor $propertyAccessor = null)
     {
         if (null === $propertyAccessor) {
@@ -35,6 +37,7 @@ final class SortableListener
         }
 
         $this->propertyAccessor = $propertyAccessor;
+        $this->group            = new ManagedEntityGroup($propertyAccessor);
     }
 
     public function prePersist(PrePersistEventArgs $args): void
@@ -141,62 +144,35 @@ final class SortableListener
 
     /**
      * Bulk DQL updates bypass the UnitOfWork, so entities already managed would keep their old position.
+     *
+     * @param class-string $class
      */
     private function syncManagedEntities(UnitOfWork $uow, string $class, PositionAware $entity, int $direction): void
     {
-        $position = $entity->getPosition();
+        foreach ($this->group->managedOthers($uow, $class, $entity) as $other) {
+            if ($other instanceof PositionAware && $this->isShifted($uow, $entity, $other, $direction)) {
+                $newPosition = (int) $other->getPosition() + $direction;
 
-        foreach ($uow->getIdentityMap() as $managed) {
-            foreach ($managed as $other) {
-                if (!$other instanceof $class || !$other instanceof PositionAware || $other === $entity) {
-                    continue;
-                }
-
-                $otherPosition = $other->getPosition();
-
-                if (null === $otherPosition || UnitOfWork::STATE_MANAGED !== $uow->getEntityState($other)) {
-                    continue;
-                }
-
-                if ($direction > 0 ? $otherPosition > $position : $otherPosition < $position) {
-                    continue;
-                }
-
-                if (!$this->isSameGroup($uow, $entity, $other)) {
-                    continue;
-                }
-
-                $other->setPosition($otherPosition + $direction);
-                $uow->setOriginalEntityProperty(spl_object_id($other), 'position', $otherPosition + $direction);
+                $other->setPosition($newPosition);
+                $uow->setOriginalEntityProperty(spl_object_id($other), 'position', $newPosition);
             }
         }
     }
 
-    private function isSameGroup(UnitOfWork $uow, PositionAware $entity, PositionAware $other): bool
+    private function isShifted(UnitOfWork $uow, PositionAware $entity, PositionAware $other, int $direction): bool
     {
-        foreach ($entity->getPositionGroup() as $field) {
-            $value = $this->propertyAccessor->getValue($entity, $field);
+        $position      = $entity->getPosition();
+        $otherPosition = $other->getPosition();
 
-            if (\is_object($value) && null === $uow->getSingleIdentifierValue($value)) {
-                continue;
-            }
-
-            $otherValue = $this->propertyAccessor->getValue($other, $field);
-
-            if (\is_object($value) && \is_object($otherValue)) {
-                if ($value !== $otherValue && $uow->getSingleIdentifierValue($value) !== $uow->getSingleIdentifierValue($otherValue)) {
-                    return false;
-                }
-
-                continue;
-            }
-
-            if ($value !== $otherValue) {
-                return false;
-            }
+        if (null === $position || null === $otherPosition) {
+            return false;
         }
 
-        return true;
+        if ($direction > 0 ? $otherPosition > $position : $otherPosition < $position) {
+            return false;
+        }
+
+        return $this->group->matches($uow, $entity->getPositionGroup(), $entity, $other);
     }
 
     private function getNextPosition(EntityManagerInterface $em, PositionAware $entity): int

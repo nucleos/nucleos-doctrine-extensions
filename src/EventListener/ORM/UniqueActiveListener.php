@@ -27,6 +27,8 @@ final class UniqueActiveListener
 {
     private PropertyAccessor $propertyAccessor;
 
+    private ManagedEntityGroup $group;
+
     public function __construct(?PropertyAccessor $propertyAccessor = null)
     {
         if (null === $propertyAccessor) {
@@ -34,6 +36,7 @@ final class UniqueActiveListener
         }
 
         $this->propertyAccessor = $propertyAccessor;
+        $this->group            = new ManagedEntityGroup($propertyAccessor);
     }
 
     public function prePersist(PrePersistEventArgs $args): void
@@ -113,54 +116,17 @@ final class UniqueActiveListener
 
     /**
      * Bulk DQL updates bypass the UnitOfWork, so entities already managed would stay active.
+     *
+     * @param class-string $class
      */
     private function deactivateManagedEntities(UnitOfWork $uow, string $class, UniqueActiveAware $entity): void
     {
-        foreach ($uow->getIdentityMap() as $managed) {
-            foreach ($managed as $other) {
-                if (!$other instanceof $class || !$other instanceof UniqueActiveAware || $other === $entity) {
-                    continue;
-                }
-
-                if (!$other->isActive() || UnitOfWork::STATE_MANAGED !== $uow->getEntityState($other)) {
-                    continue;
-                }
-
-                if (!$this->isSameFieldGroup($uow, $entity, $other)) {
-                    continue;
-                }
-
+        foreach ($this->group->managedOthers($uow, $class, $entity) as $other) {
+            if ($other instanceof UniqueActiveAware && $other->isActive() && $this->group->matches($uow, $entity->getUniqueActiveFields(), $entity, $other)) {
                 $other->setActive(false);
                 $uow->setOriginalEntityProperty(spl_object_id($other), 'active', false);
             }
         }
-    }
-
-    private function isSameFieldGroup(UnitOfWork $uow, UniqueActiveAware $entity, UniqueActiveAware $other): bool
-    {
-        foreach ($entity->getUniqueActiveFields() as $field) {
-            $value = $this->propertyAccessor->getValue($entity, $field);
-
-            if (\is_object($value) && null === $uow->getSingleIdentifierValue($value)) {
-                continue;
-            }
-
-            $otherValue = $this->propertyAccessor->getValue($other, $field);
-
-            if (\is_object($value) && \is_object($otherValue)) {
-                if ($value !== $otherValue && $uow->getSingleIdentifierValue($value) !== $uow->getSingleIdentifierValue($otherValue)) {
-                    return false;
-                }
-
-                continue;
-            }
-
-            if ($value !== $otherValue) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private function addFieldFilter(QueryBuilder $qb, UniqueActiveAware $entity, UnitOfWork $uow): void
