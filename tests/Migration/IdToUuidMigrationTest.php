@@ -17,10 +17,25 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\AbstractManagerRegistry;
 use Nucleos\Doctrine\Migration\IdToUuidMigration;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class IdToUuidMigrationTest extends KernelTestCase
 {
+    protected function tearDown(): void
+    {
+        $schemaManager = $this->getConnection()->createSchemaManager();
+
+        foreach (['item', 'category'] as $table) {
+            if ($schemaManager->tablesExist([$table])) {
+                $schemaManager->dropTable($table);
+            }
+        }
+
+        parent::tearDown();
+    }
+
     public function testMigrate(): void
     {
         $kernel = self::createKernel();
@@ -36,6 +51,72 @@ final class IdToUuidMigrationTest extends KernelTestCase
 
         $this->verifyCategoryData($connection);
         $this->verifyItemData($connection);
+    }
+
+    /**
+     * @param array<string, mixed> $orphan
+     *
+     */
+    #[DataProvider('provideMigrateAbortsOnOrphanedForeignKeyCases')]
+    public function testMigrateAbortsOnOrphanedForeignKey(string $table, array $orphan, string $column): void
+    {
+        $kernel = self::createKernel();
+        $kernel->boot();
+
+        $connection = $this->getConnection();
+
+        $this->createSchema($connection);
+        $this->insertData($connection);
+        $connection->insert($table, $orphan);
+
+        $before = $this->snapshot($connection);
+
+        try {
+            (new IdToUuidMigration($connection))->migrate('category');
+
+            self::fail('Expected exception for orphaned foreign key');
+        } catch (RuntimeException $e) {
+            self::assertStringContainsString($column, $e->getMessage());
+            self::assertStringContainsString('99', $e->getMessage());
+        }
+
+        self::assertSame($before, $this->snapshot($connection));
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, mixed>, string}>
+     */
+    public static function provideMigrateAbortsOnOrphanedForeignKeyCases(): iterable
+    {
+        yield 'foreign key in other table' => [
+            'item',
+            ['id' => 4, 'name' => 'Orphan', 'category_id' => 99],
+            'item.category_id',
+        ];
+
+        yield 'self referencing foreign key' => [
+            'category',
+            ['id' => 5, 'name' => 'Orphan', 'parent_id' => 99],
+            'category.parent_id',
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function snapshot(Connection $connection): array
+    {
+        $schemaManager = $connection->createSchemaManager();
+        $snapshot      = [];
+
+        foreach (['category', 'item'] as $table) {
+            $snapshot[$table] = [
+                'columns' => array_keys($schemaManager->listTableColumns($table)),
+                'rows'    => $connection->fetchAllAssociative('SELECT * FROM '.$table.' ORDER BY id'),
+            ];
+        }
+
+        return $snapshot;
     }
 
     private function createCategory(Schema $schema): void
