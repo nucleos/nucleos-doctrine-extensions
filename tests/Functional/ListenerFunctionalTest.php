@@ -130,6 +130,59 @@ final class ListenerFunctionalTest extends KernelTestCase
         self::assertSame(1, $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM acme_linked_item_link'));
     }
 
+    public function testSortableAssignsDistinctPositionsWithinOneFlush(): void
+    {
+        $items = [new SortableItem(), new SortableItem(), new SortableItem()];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+        }
+
+        $this->em->flush();
+
+        $more = [new SortableItem(), new SortableItem()];
+
+        foreach ($more as $item) {
+            $this->em->persist($item);
+        }
+
+        $this->em->flush();
+
+        self::assertSame([0, 1, 2, 3, 4], array_map(static fn (SortableItem $i): ?int => $i->getPosition(), [...$items, ...$more]));
+    }
+
+    public function testSortableAssignsPositionsPerGroupWithinOneFlush(): void
+    {
+        $items = [
+            new GroupedSortableItem('a'),
+            new GroupedSortableItem('b'),
+            new GroupedSortableItem('a'),
+            new GroupedSortableItem(),
+            new GroupedSortableItem('a'),
+        ];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+        }
+
+        $this->em->flush();
+
+        self::assertSame([0, 0, 1, 0, 2], array_map(static fn (GroupedSortableItem $i): ?int => $i->getPosition(), $items));
+    }
+
+    public function testSortableContinuesAfterExplicitPositionWithinOneFlush(): void
+    {
+        $explicit = new SortableItem();
+        $explicit->setPosition(5);
+        $next = new SortableItem();
+
+        $this->em->persist($explicit);
+        $this->em->persist($next);
+        $this->em->flush();
+
+        self::assertSame(6, $next->getPosition());
+    }
+
     public function testLifecycleFieldsAreMappedAndSet(): void
     {
         $item = new TimestampedItem();
