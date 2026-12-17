@@ -13,6 +13,7 @@ namespace Nucleos\Doctrine\EventListener\ORM;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
+use Doctrine\ORM\Event\PostFlushEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreRemoveEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
@@ -28,7 +29,7 @@ final class SortableListener
 {
     private PropertyAccessor $propertyAccessor;
 
-    private ManagedEntityGroup $group;
+    private ManagedStateSync $sync;
 
     public function __construct(?PropertyAccessor $propertyAccessor = null)
     {
@@ -37,7 +38,7 @@ final class SortableListener
         }
 
         $this->propertyAccessor = $propertyAccessor;
-        $this->group            = new ManagedEntityGroup($propertyAccessor);
+        $this->sync             = new ManagedStateSync($propertyAccessor);
     }
 
     public function prePersist(PrePersistEventArgs $args): void
@@ -62,6 +63,11 @@ final class SortableListener
         }
 
         $this->uniquePosition($args, $position);
+    }
+
+    public function postFlush(PostFlushEventArgs $args): void
+    {
+        $this->sync->flush($args->getObjectManager());
     }
 
     public function preRemove(PreRemoveEventArgs $args): void
@@ -139,40 +145,26 @@ final class SortableListener
 
         $qb->getQuery()->execute();
 
-        $this->syncManagedEntities($uow, $meta->getName(), $entity, $direction);
+        $this->recordShift($uow, $meta->getName(), $entity, $direction);
     }
 
     /**
-     * Bulk DQL updates bypass the UnitOfWork, so entities already managed would keep their old position.
-     *
      * @param class-string $class
      */
-    private function syncManagedEntities(UnitOfWork $uow, string $class, PositionAware $entity, int $direction): void
+    private function recordShift(UnitOfWork $uow, string $class, PositionAware $entity, int $direction): void
     {
-        foreach ($this->group->managedOthers($uow, $class, $entity) as $other) {
-            if ($other instanceof PositionAware && $this->isShifted($uow, $entity, $other, $direction)) {
-                $newPosition = (int) $other->getPosition() + $direction;
+        $position = $entity->getPosition();
 
-                $other->setPosition($newPosition);
-                $uow->setOriginalEntityProperty(spl_object_id($other), 'position', $newPosition);
+        $this->sync->record($uow, $class, $entity->getPositionGroup(), $entity, static function (object $other) use ($uow, $position, $direction): void {
+            $current = $other instanceof PositionAware ? $other->getPosition() : null;
+
+            if (null === $current || ($direction > 0 ? $current > $position : $current < $position)) {
+                return;
             }
-        }
-    }
 
-    private function isShifted(UnitOfWork $uow, PositionAware $entity, PositionAware $other, int $direction): bool
-    {
-        $position      = $entity->getPosition();
-        $otherPosition = $other->getPosition();
-
-        if (null === $position || null === $otherPosition) {
-            return false;
-        }
-
-        if ($direction > 0 ? $otherPosition > $position : $otherPosition < $position) {
-            return false;
-        }
-
-        return $this->group->matches($uow, $entity->getPositionGroup(), $entity, $other);
+            $other->setPosition($current + $direction);
+            $uow->setOriginalEntityProperty(spl_object_id($other), 'position', $current + $direction);
+        });
     }
 
     private function getNextPosition(EntityManagerInterface $em, PositionAware $entity): int
