@@ -107,6 +107,60 @@ final class UniqueActiveListener
         $this->addFieldFilter($qb, $entity, $uow);
 
         $qb->getQuery()->execute();
+
+        $this->deactivateManagedEntities($uow, $meta->getName(), $entity);
+    }
+
+    /**
+     * Bulk DQL updates bypass the UnitOfWork, so entities already managed would stay active.
+     */
+    private function deactivateManagedEntities(UnitOfWork $uow, string $class, UniqueActiveAware $entity): void
+    {
+        foreach ($uow->getIdentityMap() as $managed) {
+            foreach ($managed as $other) {
+                if (!$other instanceof $class || !$other instanceof UniqueActiveAware || $other === $entity) {
+                    continue;
+                }
+
+                if (!$other->isActive() || UnitOfWork::STATE_MANAGED !== $uow->getEntityState($other)) {
+                    continue;
+                }
+
+                if (!$this->isSameFieldGroup($uow, $entity, $other)) {
+                    continue;
+                }
+
+                $other->setActive(false);
+                $uow->setOriginalEntityProperty(spl_object_id($other), 'active', false);
+            }
+        }
+    }
+
+    private function isSameFieldGroup(UnitOfWork $uow, UniqueActiveAware $entity, UniqueActiveAware $other): bool
+    {
+        foreach ($entity->getUniqueActiveFields() as $field) {
+            $value = $this->propertyAccessor->getValue($entity, $field);
+
+            if (\is_object($value) && null === $uow->getSingleIdentifierValue($value)) {
+                continue;
+            }
+
+            $otherValue = $this->propertyAccessor->getValue($other, $field);
+
+            if (\is_object($value) && \is_object($otherValue)) {
+                if ($value !== $otherValue && $uow->getSingleIdentifierValue($value) !== $uow->getSingleIdentifierValue($otherValue)) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if ($value !== $otherValue) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function addFieldFilter(QueryBuilder $qb, UniqueActiveAware $entity, UnitOfWork $uow): void

@@ -17,7 +17,6 @@ use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreRemoveEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
 use Doctrine\ORM\Mapping\MappingException;
-use Doctrine\ORM\NonUniqueResultException;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\ORM\UnitOfWork;
 use Doctrine\Persistence\Event\LifecycleEventArgs;
@@ -136,6 +135,68 @@ final class SortableListener
         $this->addGroupFilter($qb, $entity, $uow);
 
         $qb->getQuery()->execute();
+
+        $this->syncManagedEntities($uow, $meta->getName(), $entity, $direction);
+    }
+
+    /**
+     * Bulk DQL updates bypass the UnitOfWork, so entities already managed would keep their old position.
+     */
+    private function syncManagedEntities(UnitOfWork $uow, string $class, PositionAware $entity, int $direction): void
+    {
+        $position = $entity->getPosition();
+
+        foreach ($uow->getIdentityMap() as $managed) {
+            foreach ($managed as $other) {
+                if (!$other instanceof $class || !$other instanceof PositionAware || $other === $entity) {
+                    continue;
+                }
+
+                $otherPosition = $other->getPosition();
+
+                if (null === $otherPosition || UnitOfWork::STATE_MANAGED !== $uow->getEntityState($other)) {
+                    continue;
+                }
+
+                if ($direction > 0 ? $otherPosition > $position : $otherPosition < $position) {
+                    continue;
+                }
+
+                if (!$this->isSameGroup($uow, $entity, $other)) {
+                    continue;
+                }
+
+                $other->setPosition($otherPosition + $direction);
+                $uow->setOriginalEntityProperty(spl_object_id($other), 'position', $otherPosition + $direction);
+            }
+        }
+    }
+
+    private function isSameGroup(UnitOfWork $uow, PositionAware $entity, PositionAware $other): bool
+    {
+        foreach ($entity->getPositionGroup() as $field) {
+            $value = $this->propertyAccessor->getValue($entity, $field);
+
+            if (\is_object($value) && null === $uow->getSingleIdentifierValue($value)) {
+                continue;
+            }
+
+            $otherValue = $this->propertyAccessor->getValue($other, $field);
+
+            if (\is_object($value) && \is_object($otherValue)) {
+                if ($value !== $otherValue && $uow->getSingleIdentifierValue($value) !== $uow->getSingleIdentifierValue($otherValue)) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if ($value !== $otherValue) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function getNextPosition(EntityManagerInterface $em, PositionAware $entity): int
@@ -151,13 +212,10 @@ final class SortableListener
 
         $this->addGroupFilter($qb, $entity);
 
-        try {
-            $result = $qb->getQuery()->getOneOrNullResult();
+        $result = $qb->getQuery()->getOneOrNullResult();
 
-            if ($result instanceof PositionAware && null !== $result->getPosition()) {
-                return $result->getPosition() + 1;
-            }
-        } catch (NonUniqueResultException $ignored) {
+        if ($result instanceof PositionAware && null !== $result->getPosition()) {
+            return $result->getPosition() + 1;
         }
 
         return 0;
