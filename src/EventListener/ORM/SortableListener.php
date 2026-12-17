@@ -137,14 +137,23 @@ final class SortableListener
             return;
         }
 
-        $movesDown = $newPosition > $oldPosition;
+        if ($newPosition > $oldPosition) {
+            $this->shiftRange($em, $entity, '-', 'e.position > :from AND e.position <= :to', $oldPosition, $newPosition);
 
+            return;
+        }
+
+        $this->shiftRange($em, $entity, '+', 'e.position >= :from AND e.position < :to', $newPosition, $oldPosition);
+    }
+
+    private function shiftRange(EntityManagerInterface $em, PositionAware $entity, string $operator, string $range, int $from, int $to): void
+    {
         $qb = $em->createQueryBuilder()
             ->update($em->getClassMetadata(\get_class($entity))->getName(), 'e')
-            ->set('e.position', 'e.position '.($movesDown ? '-' : '+').' 1')
-            ->andWhere($movesDown ? 'e.position > :from AND e.position <= :to' : 'e.position >= :from AND e.position < :to')
-            ->setParameter('from', $movesDown ? $oldPosition : $newPosition)
-            ->setParameter('to', $movesDown ? $newPosition : $oldPosition)
+            ->set('e.position', 'e.position '.$operator.' 1')
+            ->andWhere($range)
+            ->setParameter('from', $from)
+            ->setParameter('to', $to)
         ;
 
         $this->addGroupFilter($qb, $entity, $em->getUnitOfWork());
