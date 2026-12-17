@@ -172,7 +172,13 @@ final class SortableListener
                 continue;
             }
 
-            $qb->andWhere('e.'.$field.' = :'.$field)->setParameter($field, $value);
+            if (null === $value) {
+                $qb->andWhere('e.'.$field.' IS NULL');
+
+                continue;
+            }
+
+            $qb->andWhere('e.'.$field.' = :group_'.$field)->setParameter('group_'.$field, $value);
         }
     }
 }
