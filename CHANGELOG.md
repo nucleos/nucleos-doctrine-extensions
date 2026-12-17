@@ -23,7 +23,6 @@ All notable changes to this project will be documented in this file, in reverse 
 ### Fixed
 
 - `UniqueActiveListener` no longer runs its bulk `UPDATE` on `preUpdate` unless `active` or one of the `getUniqueActiveFields()` changed. Inconsistent data (several active rows) is therefore no longer healed by unrelated updates of an active entity.
-- `SortableListener::movePosition` shifted every row below the new position; only the range between the old and the new position is shifted now.
 - Entities already managed no longer keep stale positions or active flags after the bulk updates of `SortableListener` and `UniqueActiveListener`.
 
 ## 5.2.0 - 2026-04-03
