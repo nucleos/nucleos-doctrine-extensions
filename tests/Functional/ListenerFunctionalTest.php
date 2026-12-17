@@ -25,6 +25,7 @@ use Nucleos\Doctrine\EventListener\ORM\UniqueActiveListener;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\ActiveItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\GroupedActiveItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\GroupedSortableItem;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\LinkedItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\SortableItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\TimestampedItem;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -105,6 +106,28 @@ final class ListenerFunctionalTest extends KernelTestCase
     public function testTablePrefixIsApplied(): void
     {
         self::assertSame('acme_timestamped_item', $this->em->getClassMetadata(TimestampedItem::class)->getTableName());
+    }
+
+    public function testTablePrefixIsAppliedToManyToManyJoinTable(): void
+    {
+        $mapping = $this->em->getClassMetadata(LinkedItem::class)->getAssociationMapping('links');
+
+        self::assertSame('acme_linked_item_link', $mapping['joinTable']['name']);
+
+        $first  = new LinkedItem();
+        $second = new LinkedItem();
+        $first->addLink($second);
+
+        $this->em->persist($first);
+        $this->em->persist($second);
+        $this->em->flush();
+        $this->em->clear();
+
+        $loaded = $this->em->find(LinkedItem::class, $first->getId());
+
+        self::assertInstanceOf(LinkedItem::class, $loaded);
+        self::assertCount(1, $loaded->getLinks());
+        self::assertSame(1, $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM acme_linked_item_link'));
     }
 
     public function testLifecycleFieldsAreMappedAndSet(): void
