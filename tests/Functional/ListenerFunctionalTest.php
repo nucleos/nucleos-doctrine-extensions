@@ -23,6 +23,8 @@ use Nucleos\Doctrine\EventListener\ORM\SortableListener;
 use Nucleos\Doctrine\EventListener\ORM\TablePrefixEventListener;
 use Nucleos\Doctrine\EventListener\ORM\UniqueActiveListener;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\ActiveItem;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\GroupedActiveItem;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\GroupedSortableItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\SortableItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\TimestampedItem;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -207,5 +209,69 @@ final class ListenerFunctionalTest extends KernelTestCase
         self::assertInstanceOf(ActiveItem::class, $reloadedSecond);
         self::assertFalse($reloadedFirst->isActive());
         self::assertTrue($reloadedSecond->isActive());
+    }
+
+    public function testSortableGroupsByNullableField(): void
+    {
+        $items = [
+            new GroupedSortableItem(),
+            new GroupedSortableItem(),
+            new GroupedSortableItem('a'),
+            new GroupedSortableItem(),
+            new GroupedSortableItem('a'),
+        ];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+            $this->em->flush();
+        }
+
+        self::assertSame([0, 1, 0, 2, 1], array_map(static fn (GroupedSortableItem $i): ?int => $i->getPosition(), $items));
+    }
+
+    public function testSortableCompactsNullGroupOnRemove(): void
+    {
+        $items = [new GroupedSortableItem(), new GroupedSortableItem(), new GroupedSortableItem(), new GroupedSortableItem('a')];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+            $this->em->flush();
+        }
+
+        $this->em->remove($items[0]);
+        $this->em->flush();
+        $this->em->clear();
+
+        $positions = [];
+        foreach ($this->em->getRepository(GroupedSortableItem::class)->findBy([], ['id' => 'ASC']) as $item) {
+            $positions[(string) $item->getCategory()][] = $item->getPosition();
+        }
+
+        self::assertSame(['' => [0, 1], 'a' => [0]], $positions);
+    }
+
+    public function testUniqueActiveGroupsByNullableField(): void
+    {
+        $nullA = new GroupedActiveItem();
+        $nullA->setActive(true);
+        $other = new GroupedActiveItem('x');
+        $other->setActive(true);
+
+        foreach ([$nullA, $other] as $item) {
+            $this->em->persist($item);
+            $this->em->flush();
+        }
+
+        $nullB = new GroupedActiveItem();
+        $nullB->setActive(true);
+        $this->em->persist($nullB);
+        $this->em->flush();
+        $this->em->clear();
+
+        $repository = $this->em->getRepository(GroupedActiveItem::class);
+
+        self::assertFalse($repository->find($nullA->getId())?->isActive());
+        self::assertTrue($repository->find($nullB->getId())?->isActive());
+        self::assertTrue($repository->find($other->getId())?->isActive());
     }
 }

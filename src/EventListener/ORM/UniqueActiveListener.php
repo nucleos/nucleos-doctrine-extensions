@@ -113,7 +113,13 @@ final class UniqueActiveListener
                 continue;
             }
 
-            $qb->andWhere('e.'.$field.' = :'.$field)->setParameter($field, $value);
+            if (null === $value) {
+                $qb->andWhere('e.'.$field.' IS NULL');
+
+                continue;
+            }
+
+            $qb->andWhere('e.'.$field.' = :field_'.$field)->setParameter('field_'.$field, $value);
         }
     }
 }
