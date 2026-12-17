@@ -22,7 +22,7 @@ All notable changes to this project will be documented in this file, in reverse 
 
 ### Fixed
 
-- Nothing.
+- `UniqueActiveListener` no longer runs its bulk `UPDATE` on `preUpdate` unless `active` or one of the `getUniqueActiveFields()` changed. Inconsistent data (several active rows) is therefore no longer healed by unrelated updates of an active entity.
 
 ## 5.2.0 - 2026-04-03
 

@@ -24,6 +24,9 @@ class GroupedActiveItem implements UniqueActiveAware
 
     private bool $active = false;
 
+    #[ORM\Column(nullable: true)]
+    private ?string $payload = null;
+
     public function __construct(
         #[ORM\Column(nullable: true)]
         private ?string $scope = null
@@ -39,6 +42,16 @@ class GroupedActiveItem implements UniqueActiveAware
     public function getScope(): ?string
     {
         return $this->scope;
+    }
+
+    public function setScope(?string $scope): void
+    {
+        $this->scope = $scope;
+    }
+
+    public function setPayload(?string $payload): void
+    {
+        $this->payload = $payload;
     }
 
     public function setActive(bool $active): void
