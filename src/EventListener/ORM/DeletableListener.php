@@ -12,19 +12,11 @@ declare(strict_types=1);
 namespace Nucleos\Doctrine\EventListener\ORM;
 
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
-use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\MappingException;
 use Nucleos\Doctrine\Model\Deletable;
 
 final class DeletableListener extends AbstractListener
 {
-    public function getSubscribedEvents(): array
-    {
-        return [
-            Events::loadClassMetadata,
-        ];
-    }
-
     /**
      * @throws MappingException
      */

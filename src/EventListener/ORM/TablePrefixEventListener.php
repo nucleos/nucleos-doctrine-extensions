@@ -11,28 +11,19 @@ declare(strict_types=1);
 
 namespace Nucleos\Doctrine\EventListener\ORM;
 
-use Doctrine\Common\EventSubscriber;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
-use Doctrine\ORM\Events;
 use Doctrine\ORM\Id\SequenceGenerator;
 use Doctrine\ORM\Mapping\AssociationMapping;
 use Doctrine\ORM\Mapping\ClassMetadata;
 
-final class TablePrefixEventListener implements EventSubscriber
+final class TablePrefixEventListener
 {
     private ?string $prefix;
 
     public function __construct(?string $prefix)
     {
         $this->prefix = $prefix;
-    }
-
-    public function getSubscribedEvents(): array
-    {
-        return [
-            Events::loadClassMetadata,
-        ];
     }
 
     public function loadClassMetadata(LoadClassMetadataEventArgs $args): void

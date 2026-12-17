@@ -12,7 +12,6 @@ declare(strict_types=1);
 namespace Nucleos\Doctrine\Tests\EventListener\ORM;
 
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
-use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\ClassMetadata;
 use Nucleos\Doctrine\EventListener\ORM\ConfirmableListener;
 use Nucleos\Doctrine\Tests\Fixtures\ClassWithAllProperties;
@@ -22,15 +21,6 @@ use ReflectionClass;
 
 final class ConfirmableListenerTest extends TestCase
 {
-    public function testGetSubscribedEvents(): void
-    {
-        $listener = new ConfirmableListener();
-
-        self::assertSame([
-            Events::loadClassMetadata,
-        ], $listener->getSubscribedEvents());
-    }
-
     public function testLoadClassMetadataWithEmptyClass(): void
     {
         if (!class_exists('Doctrine\Persistence\Reflection\RuntimePublicReflectionProperty')) {
