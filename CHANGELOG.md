@@ -2,19 +2,11 @@
 
 All notable changes to this project will be documented in this file, in reverse chronological order by release.
 
-## 5.3.0 - TBD
-
-### Added
-
-- Nothing.
+## 5.3.0 - 2026-12-17
 
 ### Changed
 
 - `SortableListener` and `UniqueActiveListener` now bring already managed entities up to date once per flush. Register both for the `postFlush` event as well when not using the bundle services.
-
-### Deprecated
-
-- Nothing.
 
 ### Removed
 
@@ -24,6 +16,42 @@ All notable changes to this project will be documented in this file, in reverse 
 
 - `UniqueActiveListener` no longer runs its bulk `UPDATE` on `preUpdate` unless `active` or one of the `getUniqueActiveFields()` changed. Inconsistent data (several active rows) is therefore no longer healed by unrelated updates of an active entity.
 - Entities already managed no longer keep stale positions or active flags after the bulk updates of `SortableListener` and `UniqueActiveListener`.
+
+
+-----
+
+### Release Notes for [5.3.0](https://github.com/nucleos/nucleos-doctrine-extensions/milestone/44)
+
+Feature release (minor)
+
+### 5.3.0
+
+- Total issues resolved: **0**
+- Total pull requests resolved: **14**
+- Total contributors: **2**
+
+#### Bug
+
+ - [452: Assign distinct sortable positions within one flush](https://github.com/nucleos/nucleos-doctrine-extensions/pull/452) thanks to @ChristianGripp
+ - [448: Sync managed entities after sortable and unique active bulk updates](https://github.com/nucleos/nucleos-doctrine-extensions/pull/448) thanks to @ChristianGripp
+ - [447: Shift only the affected range when a sortable position changes](https://github.com/nucleos/nucleos-doctrine-extensions/pull/447) thanks to @ChristianGripp
+ - [444: Fix UniqueActiveListener for generated ids on prePersist](https://github.com/nucleos/nucleos-doctrine-extensions/pull/444) thanks to @ChristianGripp
+ - [443: Use a shared timestamp in LifecycleDateListener::prePersist](https://github.com/nucleos/nucleos-doctrine-extensions/pull/443) thanks to @ChristianGripp
+ - [441: Match null group values with IS NULL in sortable and unique active listeners](https://github.com/nucleos/nucleos-doctrine-extensions/pull/441) thanks to @ChristianGripp
+
+#### Enhancement
+
+ - [450: Add functional test for table prefix on many-to-many join tables](https://github.com/nucleos/nucleos-doctrine-extensions/pull/450) thanks to @ChristianGripp
+ - [449: Skip UniqueActiveListener bulk update on irrelevant preUpdate](https://github.com/nucleos/nucleos-doctrine-extensions/pull/449) thanks to @ChristianGripp
+ - [445: Pin TablePrefixEventListener prefix behaviour with tests (finding 9)](https://github.com/nucleos/nucleos-doctrine-extensions/pull/445) thanks to @ChristianGripp
+ - [442: Abort IdToUuidMigration on orphaned foreign keys](https://github.com/nucleos/nucleos-doctrine-extensions/pull/442) thanks to @ChristianGripp
+
+#### Dependency
+
+ - [446: Require psr/log](https://github.com/nucleos/nucleos-doctrine-extensions/pull/446) thanks to @ChristianGripp
+ - [440: Remove doctrine/common dependency](https://github.com/nucleos/nucleos-doctrine-extensions/pull/440) thanks to @ChristianGripp
+ - [438: Update dependency phpmd/phpmd to v3](https://github.com/nucleos/nucleos-doctrine-extensions/pull/438) thanks to @renovate[bot]
+ - [437: Use phpunit 13 where possible](https://github.com/nucleos/nucleos-doctrine-extensions/pull/437) thanks to @ChristianGripp
 
 ## 5.2.0 - 2026-04-03
 
