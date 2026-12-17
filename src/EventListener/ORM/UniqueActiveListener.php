@@ -46,6 +46,16 @@ final class UniqueActiveListener
 
     public function preUpdate(PreUpdateEventArgs $args): void
     {
+        $entity = $args->getObject();
+
+        if (!$entity instanceof UniqueActiveAware) {
+            return;
+        }
+
+        if (!$this->isRelevantChange($args, $entity)) {
+            return;
+        }
+
         $this->uniqueActive($args);
     }
 
@@ -63,11 +73,23 @@ final class UniqueActiveListener
         }
 
         if (!$meta->hasField('active')) {
+            // Kept as integer on purpose: switching to boolean changes the column type of existing schemas.
             $meta->mapField([
                 'type'      => 'integer',
                 'fieldName' => 'active',
             ]);
         }
+    }
+
+    private function isRelevantChange(PreUpdateEventArgs $args, UniqueActiveAware $entity): bool
+    {
+        foreach (['active', ...$entity->getUniqueActiveFields()] as $field) {
+            if ($args->hasChangedField($field)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
