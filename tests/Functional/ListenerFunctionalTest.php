@@ -398,6 +398,38 @@ final class ListenerFunctionalTest extends KernelTestCase
         self::assertTrue($repository->find($other->getId())?->isActive());
     }
 
+    public function testSortableRefreshesManagedEntitiesOnRemove(): void
+    {
+        $items = [new SortableItem(), new SortableItem(), new SortableItem()];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+            $this->em->flush();
+        }
+
+        $this->em->remove($items[0]);
+        $this->em->flush();
+
+        self::assertSame(0, $items[1]->getPosition());
+        self::assertSame(1, $items[2]->getPosition());
+    }
+
+    public function testUniqueActiveRefreshesManagedEntities(): void
+    {
+        $first = new ActiveItem();
+        $first->setActive(true);
+        $this->em->persist($first);
+        $this->em->flush();
+
+        $second = new ActiveItem();
+        $second->setActive(true);
+        $this->em->persist($second);
+        $this->em->flush();
+
+        self::assertFalse($first->isActive());
+        self::assertTrue($second->isActive());
+    }
+
     public function testUniqueActiveIgnoresUpdatesWithoutRelevantChange(): void
     {
         $first = new GroupedActiveItem('x');

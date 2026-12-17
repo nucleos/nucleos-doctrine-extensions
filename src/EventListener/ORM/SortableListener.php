@@ -13,11 +13,11 @@ namespace Nucleos\Doctrine\EventListener\ORM;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
+use Doctrine\ORM\Event\PostFlushEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreRemoveEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
 use Doctrine\ORM\Mapping\MappingException;
-use Doctrine\ORM\NonUniqueResultException;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\ORM\UnitOfWork;
 use Doctrine\Persistence\Event\LifecycleEventArgs;
@@ -31,6 +31,8 @@ final class SortableListener
 {
     private PropertyAccessor $propertyAccessor;
 
+    private ManagedStateSync $sync;
+
     /**
      * @var array<string, array{WeakReference<object>, int}>
      */
@@ -43,6 +45,7 @@ final class SortableListener
         }
 
         $this->propertyAccessor = $propertyAccessor;
+        $this->sync             = new ManagedStateSync($propertyAccessor);
     }
 
     public function prePersist(PrePersistEventArgs $args): void
@@ -70,6 +73,11 @@ final class SortableListener
         }
 
         $this->uniquePosition($args, $position);
+    }
+
+    public function postFlush(PostFlushEventArgs $args): void
+    {
+        $this->sync->flush($args->getObjectManager());
     }
 
     public function preRemove(PreRemoveEventArgs $args): void
@@ -127,16 +135,11 @@ final class SortableListener
 
     private function closeGap(EntityManagerInterface $em, PositionAware $entity): void
     {
-        $qb = $em->createQueryBuilder()
-            ->update($em->getClassMetadata(\get_class($entity))->getName(), 'e')
-            ->set('e.position', 'e.position - 1')
-            ->andWhere('e.position >= :position')
-            ->setParameter('position', $entity->getPosition())
-        ;
+        $position = $entity->getPosition();
 
-        $this->addGroupFilter($qb, $entity, $em->getUnitOfWork());
-
-        $qb->getQuery()->execute();
+        if (null !== $position) {
+            $this->shiftRange($em, $entity, -1, $position, null);
+        }
     }
 
     private function shiftBetween(EntityManagerInterface $em, PositionAware $entity, int $oldPosition): void
@@ -148,27 +151,55 @@ final class SortableListener
         }
 
         if ($newPosition > $oldPosition) {
-            $this->shiftRange($em, $entity, '-', 'e.position > :from AND e.position <= :to', $oldPosition, $newPosition);
+            $this->shiftRange($em, $entity, -1, $oldPosition + 1, $newPosition);
 
             return;
         }
 
-        $this->shiftRange($em, $entity, '+', 'e.position >= :from AND e.position < :to', $newPosition, $oldPosition);
+        $this->shiftRange($em, $entity, 1, $newPosition, $oldPosition - 1);
     }
 
-    private function shiftRange(EntityManagerInterface $em, PositionAware $entity, string $operator, string $range, int $from, int $to): void
+    /**
+     * Shifts all positions within the inclusive range by $delta in the database and in already managed entities.
+     */
+    private function shiftRange(EntityManagerInterface $em, PositionAware $entity, int $delta, int $from, ?int $to): void
     {
+        $uow  = $em->getUnitOfWork();
+        $meta = $em->getClassMetadata(\get_class($entity));
+
         $qb = $em->createQueryBuilder()
-            ->update($em->getClassMetadata(\get_class($entity))->getName(), 'e')
-            ->set('e.position', 'e.position '.$operator.' 1')
-            ->andWhere($range)
+            ->update($meta->getName(), 'e')
+            ->set('e.position', 'e.position '.($delta > 0 ? '+' : '-').' 1')
+            ->andWhere('e.position >= :from')
             ->setParameter('from', $from)
-            ->setParameter('to', $to)
         ;
 
-        $this->addGroupFilter($qb, $entity, $em->getUnitOfWork());
+        if (null !== $to) {
+            $qb->andWhere('e.position <= :to')->setParameter('to', $to);
+        }
+
+        $this->addGroupFilter($qb, $entity, $uow);
 
         $qb->getQuery()->execute();
+
+        $this->recordShift($uow, $meta->getName(), $entity, $delta, $from, $to);
+    }
+
+    /**
+     * @param class-string $class
+     */
+    private function recordShift(UnitOfWork $uow, string $class, PositionAware $entity, int $delta, int $from, ?int $to): void
+    {
+        $this->sync->record($uow, $class, $entity->getPositionGroup(), $entity, static function (object $other) use ($uow, $delta, $from, $to): void {
+            $current = $other instanceof PositionAware ? $other->getPosition() : null;
+
+            if (null === $current || $current < $from || (null !== $to && $current > $to)) {
+                return;
+            }
+
+            $other->setPosition($current + $delta);
+            $uow->setOriginalEntityProperty(spl_object_id($other), 'position', $current + $delta);
+        });
     }
 
     /**
@@ -227,13 +258,10 @@ final class SortableListener
 
         $this->addGroupFilter($qb, $entity);
 
-        try {
-            $result = $qb->getQuery()->getOneOrNullResult();
+        $result = $qb->getQuery()->getOneOrNullResult();
 
-            if ($result instanceof PositionAware && null !== $result->getPosition()) {
-                return $result->getPosition() + 1;
-            }
-        } catch (NonUniqueResultException $ignored) {
+        if ($result instanceof PositionAware && null !== $result->getPosition()) {
+            return $result->getPosition() + 1;
         }
 
         return 0;

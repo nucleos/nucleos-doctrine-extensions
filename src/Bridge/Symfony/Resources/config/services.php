@@ -47,6 +47,9 @@ return static function (ContainerConfigurator $container): void {
 
         ->set(SortableListener::class)
             ->tag('doctrine.event_listener', [
+                'event' => Events::postFlush,
+            ])
+            ->tag('doctrine.event_listener', [
                 'event' => Events::prePersist,
             ])
             ->tag('doctrine.event_listener', [
@@ -63,6 +66,9 @@ return static function (ContainerConfigurator $container): void {
             ])
 
         ->set(UniqueActiveListener::class)
+            ->tag('doctrine.event_listener', [
+                'event' => Events::postFlush,
+            ])
             ->tag('doctrine.event_listener', [
                 'event' => Events::prePersist,
             ])

@@ -13,6 +13,7 @@ namespace Nucleos\Doctrine\EventListener\ORM;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
+use Doctrine\ORM\Event\PostFlushEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
 use Doctrine\ORM\Mapping\MappingException;
@@ -27,6 +28,8 @@ final class UniqueActiveListener
 {
     private PropertyAccessor $propertyAccessor;
 
+    private ManagedStateSync $sync;
+
     public function __construct(?PropertyAccessor $propertyAccessor = null)
     {
         if (null === $propertyAccessor) {
@@ -34,11 +37,17 @@ final class UniqueActiveListener
         }
 
         $this->propertyAccessor = $propertyAccessor;
+        $this->sync             = new ManagedStateSync($propertyAccessor);
     }
 
     public function prePersist(PrePersistEventArgs $args): void
     {
         $this->uniqueActive($args);
+    }
+
+    public function postFlush(PostFlushEventArgs $args): void
+    {
+        $this->sync->flush($args->getObjectManager());
     }
 
     public function preUpdate(PreUpdateEventArgs $args): void
@@ -129,6 +138,21 @@ final class UniqueActiveListener
         $this->addFieldFilter($qb, $entity, $uow);
 
         $qb->getQuery()->execute();
+
+        $this->recordDeactivation($uow, $meta->getName(), $entity);
+    }
+
+    /**
+     * @param class-string $class
+     */
+    private function recordDeactivation(UnitOfWork $uow, string $class, UniqueActiveAware $entity): void
+    {
+        $this->sync->record($uow, $class, $entity->getUniqueActiveFields(), $entity, static function (object $other) use ($uow): void {
+            if ($other instanceof UniqueActiveAware && $other->isActive()) {
+                $other->setActive(false);
+                $uow->setOriginalEntityProperty(spl_object_id($other), 'active', false);
+            }
+        });
     }
 
     private function addFieldFilter(QueryBuilder $qb, UniqueActiveAware $entity, UnitOfWork $uow): void
