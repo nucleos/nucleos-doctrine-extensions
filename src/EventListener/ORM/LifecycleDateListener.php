@@ -24,8 +24,10 @@ final class LifecycleDateListener extends AbstractListener
         $object = $args->getObject();
 
         if ($object instanceof LifecycleAware) {
-            $object->setCreatedAt(new DateTimeImmutable());
-            $object->setUpdatedAt(new DateTimeImmutable());
+            $now = new DateTimeImmutable();
+
+            $object->setCreatedAt($now);
+            $object->setUpdatedAt($now);
         }
     }
 
