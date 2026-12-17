@@ -22,14 +22,21 @@ use Doctrine\ORM\QueryBuilder;
 use Doctrine\ORM\UnitOfWork;
 use Doctrine\Persistence\Event\LifecycleEventArgs;
 use Nucleos\Doctrine\Model\PositionAware;
+use Stringable;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\PropertyAccess\PropertyAccessor;
+use WeakReference;
 
 final class SortableListener
 {
     private PropertyAccessor $propertyAccessor;
 
     private ManagedStateSync $sync;
+
+    /**
+     * @var array<string, array{WeakReference<object>, int}>
+     */
+    private array $pending = [];
 
     public function __construct(?PropertyAccessor $propertyAccessor = null)
     {
@@ -43,11 +50,14 @@ final class SortableListener
 
     public function prePersist(PrePersistEventArgs $args): void
     {
-        if (!$args->getObject() instanceof PositionAware) {
+        $entity = $args->getObject();
+
+        if (!$entity instanceof PositionAware) {
             return;
         }
 
         $this->uniquePosition($args);
+        $this->rememberPosition($args->getObjectManager()->getUnitOfWork(), $entity);
     }
 
     public function preUpdate(PreUpdateEventArgs $args): void
@@ -75,7 +85,7 @@ final class SortableListener
         $entity = $args->getObject();
 
         if ($entity instanceof PositionAware) {
-            $this->movePosition($args->getObjectManager(), $entity, -1);
+            $this->closeGap($args->getObjectManager(), $entity);
         }
     }
 
@@ -116,55 +126,123 @@ final class SortableListener
         $em = $args->getObjectManager();
 
         if (null === $entity->getPosition()) {
-            $position = $this->getNextPosition($em, $entity);
+            $position = max($this->getNextPosition($em, $entity), $this->nextPendingPosition($em->getUnitOfWork(), $entity));
             $entity->setPosition($position);
         } elseif (null !== $oldPosition && $oldPosition !== $entity->getPosition()) {
-            $this->movePosition($em, $entity);
+            $this->shiftBetween($em, $entity, $oldPosition);
         }
     }
 
-    private function movePosition(EntityManagerInterface $em, PositionAware $entity, int $direction = 1): void
+    private function closeGap(EntityManagerInterface $em, PositionAware $entity): void
+    {
+        $position = $entity->getPosition();
+
+        if (null !== $position) {
+            $this->shiftRange($em, $entity, -1, $position, null);
+        }
+    }
+
+    private function shiftBetween(EntityManagerInterface $em, PositionAware $entity, int $oldPosition): void
+    {
+        $newPosition = $entity->getPosition();
+
+        if (null === $newPosition) {
+            return;
+        }
+
+        if ($newPosition > $oldPosition) {
+            $this->shiftRange($em, $entity, -1, $oldPosition + 1, $newPosition);
+
+            return;
+        }
+
+        $this->shiftRange($em, $entity, 1, $newPosition, $oldPosition - 1);
+    }
+
+    /**
+     * Shifts all positions within the inclusive range by $delta in the database and in already managed entities.
+     */
+    private function shiftRange(EntityManagerInterface $em, PositionAware $entity, int $delta, int $from, ?int $to): void
     {
         $uow  = $em->getUnitOfWork();
         $meta = $em->getClassMetadata(\get_class($entity));
 
         $qb = $em->createQueryBuilder()
             ->update($meta->getName(), 'e')
-            ->set('e.position', 'e.position + '.$direction)
+            ->set('e.position', 'e.position '.($delta > 0 ? '+' : '-').' 1')
+            ->andWhere('e.position >= :from')
+            ->setParameter('from', $from)
         ;
 
-        if ($direction > 0) {
-            $qb->andWhere('e.position <= :position')->setParameter('position', $entity->getPosition());
-        } elseif ($direction < 0) {
-            $qb->andWhere('e.position >= :position')->setParameter('position', $entity->getPosition());
-        } else {
-            return;
+        if (null !== $to) {
+            $qb->andWhere('e.position <= :to')->setParameter('to', $to);
         }
 
         $this->addGroupFilter($qb, $entity, $uow);
 
         $qb->getQuery()->execute();
 
-        $this->recordShift($uow, $meta->getName(), $entity, $direction);
+        $this->recordShift($uow, $meta->getName(), $entity, $delta, $from, $to);
     }
 
     /**
      * @param class-string $class
      */
-    private function recordShift(UnitOfWork $uow, string $class, PositionAware $entity, int $direction): void
+    private function recordShift(UnitOfWork $uow, string $class, PositionAware $entity, int $delta, int $from, ?int $to): void
     {
-        $position = $entity->getPosition();
-
-        $this->sync->record($uow, $class, $entity->getPositionGroup(), $entity, static function (object $other) use ($uow, $position, $direction): void {
+        $this->sync->record($uow, $class, $entity->getPositionGroup(), $entity, static function (object $other) use ($uow, $delta, $from, $to): void {
             $current = $other instanceof PositionAware ? $other->getPosition() : null;
 
-            if (null === $current || ($direction > 0 ? $current > $position : $current < $position)) {
+            if (null === $current || $current < $from || (null !== $to && $current > $to)) {
                 return;
             }
 
-            $other->setPosition($current + $direction);
-            $uow->setOriginalEntityProperty(spl_object_id($other), 'position', $current + $direction);
+            $other->setPosition($current + $delta);
+            $uow->setOriginalEntityProperty(spl_object_id($other), 'position', $current + $delta);
         });
+    }
+
+    /**
+     * Entities persisted earlier in the same flush are not in the database yet, so their positions are tracked here.
+     */
+    private function nextPendingPosition(UnitOfWork $uow, PositionAware $entity): int
+    {
+        [$reference, $position] = $this->pending[$this->pendingKey($uow, $entity)] ?? [null, -1];
+        $last                   = $reference?->get();
+
+        return null !== $last && $uow->isScheduledForInsert($last) ? $position + 1 : 0;
+    }
+
+    private function rememberPosition(UnitOfWork $uow, PositionAware $entity): void
+    {
+        $position = $entity->getPosition();
+
+        if (null === $position) {
+            return;
+        }
+
+        if (\count($this->pending) > 100) {
+            $this->pending = array_filter($this->pending, static fn (array $item): bool => null !== $item[0]->get() && $uow->isScheduledForInsert($item[0]->get()));
+        }
+
+        $this->pending[$this->pendingKey($uow, $entity)] = [
+            WeakReference::create($entity),
+            max($position, $this->nextPendingPosition($uow, $entity) - 1),
+        ];
+    }
+
+    private function pendingKey(UnitOfWork $uow, PositionAware $entity): string
+    {
+        $values = [];
+
+        foreach ($entity->getPositionGroup() as $field) {
+            $value = $this->propertyAccessor->getValue($entity, $field);
+            $value = \is_object($value) ? $uow->getSingleIdentifierValue($value) : $value;
+
+            $values[$field] = $value instanceof Stringable ? (string) $value : $value;
+        }
+
+        return \get_class($entity).json_encode($values, JSON_THROW_ON_ERROR);
     }
 
     private function getNextPosition(EntityManagerInterface $em, PositionAware $entity): int

@@ -25,6 +25,7 @@ use Nucleos\Doctrine\EventListener\ORM\UniqueActiveListener;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\ActiveItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\GroupedActiveItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\GroupedSortableItem;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\LinkedItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\SortableItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\TimestampedItem;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -105,6 +106,81 @@ final class ListenerFunctionalTest extends KernelTestCase
     public function testTablePrefixIsApplied(): void
     {
         self::assertSame('acme_timestamped_item', $this->em->getClassMetadata(TimestampedItem::class)->getTableName());
+    }
+
+    public function testTablePrefixIsAppliedToManyToManyJoinTable(): void
+    {
+        $mapping = $this->em->getClassMetadata(LinkedItem::class)->getAssociationMapping('links');
+
+        self::assertSame('acme_linked_item_link', $mapping['joinTable']['name']);
+
+        $first  = new LinkedItem();
+        $second = new LinkedItem();
+        $first->addLink($second);
+
+        $this->em->persist($first);
+        $this->em->persist($second);
+        $this->em->flush();
+        $this->em->clear();
+
+        $loaded = $this->em->find(LinkedItem::class, $first->getId());
+
+        self::assertInstanceOf(LinkedItem::class, $loaded);
+        self::assertCount(1, $loaded->getLinks());
+        self::assertSame(1, $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM acme_linked_item_link'));
+    }
+
+    public function testSortableAssignsDistinctPositionsWithinOneFlush(): void
+    {
+        $items = [new SortableItem(), new SortableItem(), new SortableItem()];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+        }
+
+        $this->em->flush();
+
+        $more = [new SortableItem(), new SortableItem()];
+
+        foreach ($more as $item) {
+            $this->em->persist($item);
+        }
+
+        $this->em->flush();
+
+        self::assertSame([0, 1, 2, 3, 4], array_map(static fn (SortableItem $i): ?int => $i->getPosition(), [...$items, ...$more]));
+    }
+
+    public function testSortableAssignsPositionsPerGroupWithinOneFlush(): void
+    {
+        $items = [
+            new GroupedSortableItem('a'),
+            new GroupedSortableItem('b'),
+            new GroupedSortableItem('a'),
+            new GroupedSortableItem(),
+            new GroupedSortableItem('a'),
+        ];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+        }
+
+        $this->em->flush();
+
+        self::assertSame([0, 0, 1, 0, 2], array_map(static fn (GroupedSortableItem $i): ?int => $i->getPosition(), $items));
+    }
+
+    public function testSortableContinuesAfterExplicitPositionWithinOneFlush(): void
+    {
+        $explicit = new SortableItem();
+        $explicit->setPosition(5);
+        $next = new SortableItem();
+
+        $this->em->persist($explicit);
+        $this->em->persist($next);
+        $this->em->flush();
+
+        self::assertSame(6, $next->getPosition());
     }
 
     public function testLifecycleFieldsAreMappedAndSet(): void
@@ -212,6 +288,26 @@ final class ListenerFunctionalTest extends KernelTestCase
         );
 
         self::assertSame([0, 1], $positions);
+    }
+
+    public function testSortableMovesItemDownWithoutDuplicatePositions(): void
+    {
+        $items = $this->persistSortableItems(4);
+
+        $items[0]->setPosition(2);
+        $this->em->flush();
+
+        self::assertSame([2, 0, 1, 3], $this->reloadSortablePositions($items));
+    }
+
+    public function testSortableMovesItemUpWithoutDuplicatePositions(): void
+    {
+        $items = $this->persistSortableItems(4);
+
+        $items[3]->setPosition(1);
+        $this->em->flush();
+
+        self::assertSame([0, 2, 3, 1], $this->reloadSortablePositions($items));
     }
 
     public function testUniqueActiveDeactivatesOthers(): void
@@ -394,5 +490,38 @@ final class ListenerFunctionalTest extends KernelTestCase
 
         self::assertFalse($repository->find($inX->getId())?->isActive());
         self::assertTrue($repository->find($inY->getId())?->isActive());
+    }
+
+    /**
+     * @return list<SortableItem>
+     */
+    private function persistSortableItems(int $count): array
+    {
+        $items = [];
+
+        for ($i = 0; $i < $count; ++$i) {
+            $item = new SortableItem();
+            $this->em->persist($item);
+            $this->em->flush();
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    /**
+     * @param list<SortableItem> $items
+     *
+     * @return list<int|null>
+     */
+    private function reloadSortablePositions(array $items): array
+    {
+        $ids = array_map(static fn (SortableItem $i): ?int => $i->getId(), $items);
+        $this->em->clear();
+
+        return array_map(
+            fn (?int $id): ?int => $this->em->find(SortableItem::class, $id)?->getPosition(),
+            $ids
+        );
     }
 }
