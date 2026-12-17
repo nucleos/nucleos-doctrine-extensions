@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Events;
 use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
 use Nucleos\Doctrine\EventListener\ORM\ConfirmableListener;
 use Nucleos\Doctrine\EventListener\ORM\DeletableListener;
 use Nucleos\Doctrine\EventListener\ORM\LifecycleDateListener;
@@ -39,7 +40,10 @@ final class ListenerFunctionalTest extends KernelTestCase
     {
         self::bootKernel();
 
-        $em = self::getContainer()->get('doctrine')->getManager();
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+
+        $em = $registry->getManager();
         self::assertInstanceOf(EntityManagerInterface::class, $em);
 
         $this->em = $em;
@@ -59,23 +63,10 @@ final class ListenerFunctionalTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{string, class-string, list<string>}>
-     */
-    public static function provideListenerRegistrations(): iterable
-    {
-        yield 'confirmable' => [ConfirmableListener::class, [Events::loadClassMetadata]];
-        yield 'deletable' => [DeletableListener::class, [Events::loadClassMetadata]];
-        yield 'lifecycle' => [LifecycleDateListener::class, [Events::prePersist, Events::preUpdate, Events::loadClassMetadata]];
-        yield 'sortable' => [SortableListener::class, [Events::prePersist, Events::preUpdate, Events::preRemove, Events::loadClassMetadata]];
-        yield 'unique active' => [UniqueActiveListener::class, [Events::prePersist, Events::preUpdate, Events::loadClassMetadata]];
-        yield 'table prefix' => [TablePrefixEventListener::class, [Events::loadClassMetadata]];
-    }
-
-    /**
      * @param class-string $listener
      * @param list<string> $events
      */
-    #[DataProvider('provideListenerRegistrations')]
+    #[DataProvider('provideListenerIsRegisteredForEventsCases')]
     public function testListenerIsRegisteredForEvents(string $listener, array $events): void
     {
         $eventManager = $this->em->getEventManager();
@@ -88,6 +79,24 @@ final class ListenerFunctionalTest extends KernelTestCase
 
             self::assertTrue($found, \sprintf('%s is not registered for "%s"', $listener, $event));
         }
+    }
+
+    /**
+     * @return iterable<string, array{class-string, list<string>}>
+     */
+    public static function provideListenerIsRegisteredForEventsCases(): iterable
+    {
+        yield 'confirmable' => [ConfirmableListener::class, [Events::loadClassMetadata]];
+
+        yield 'deletable' => [DeletableListener::class, [Events::loadClassMetadata]];
+
+        yield 'lifecycle' => [LifecycleDateListener::class, [Events::prePersist, Events::preUpdate, Events::loadClassMetadata]];
+
+        yield 'sortable' => [SortableListener::class, [Events::prePersist, Events::preUpdate, Events::preRemove, Events::loadClassMetadata]];
+
+        yield 'unique active' => [UniqueActiveListener::class, [Events::prePersist, Events::preUpdate, Events::loadClassMetadata]];
+
+        yield 'table prefix' => [TablePrefixEventListener::class, [Events::loadClassMetadata]];
     }
 
     public function testTablePrefixIsApplied(): void
