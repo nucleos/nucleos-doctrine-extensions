@@ -22,12 +22,19 @@ use Doctrine\ORM\QueryBuilder;
 use Doctrine\ORM\UnitOfWork;
 use Doctrine\Persistence\Event\LifecycleEventArgs;
 use Nucleos\Doctrine\Model\PositionAware;
+use Stringable;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\PropertyAccess\PropertyAccessor;
+use WeakReference;
 
 final class SortableListener
 {
     private PropertyAccessor $propertyAccessor;
+
+    /**
+     * @var array<string, array{WeakReference<object>, int}>
+     */
+    private array $pending = [];
 
     public function __construct(?PropertyAccessor $propertyAccessor = null)
     {
@@ -40,11 +47,14 @@ final class SortableListener
 
     public function prePersist(PrePersistEventArgs $args): void
     {
-        if (!$args->getObject() instanceof PositionAware) {
+        $entity = $args->getObject();
+
+        if (!$entity instanceof PositionAware) {
             return;
         }
 
         $this->uniquePosition($args);
+        $this->rememberPosition($args->getObjectManager()->getUnitOfWork(), $entity);
     }
 
     public function preUpdate(PreUpdateEventArgs $args): void
@@ -108,7 +118,7 @@ final class SortableListener
         $em = $args->getObjectManager();
 
         if (null === $entity->getPosition()) {
-            $position = $this->getNextPosition($em, $entity);
+            $position = max($this->getNextPosition($em, $entity), $this->nextPendingPosition($em->getUnitOfWork(), $entity));
             $entity->setPosition($position);
         } elseif (null !== $oldPosition && $oldPosition !== $entity->getPosition()) {
             $this->movePosition($em, $entity);
@@ -136,6 +146,49 @@ final class SortableListener
         $this->addGroupFilter($qb, $entity, $uow);
 
         $qb->getQuery()->execute();
+    }
+
+    /**
+     * Entities persisted earlier in the same flush are not in the database yet, so their positions are tracked here.
+     */
+    private function nextPendingPosition(UnitOfWork $uow, PositionAware $entity): int
+    {
+        [$reference, $position] = $this->pending[$this->pendingKey($uow, $entity)] ?? [null, -1];
+        $last                   = $reference?->get();
+
+        return null !== $last && $uow->isScheduledForInsert($last) ? $position + 1 : 0;
+    }
+
+    private function rememberPosition(UnitOfWork $uow, PositionAware $entity): void
+    {
+        $position = $entity->getPosition();
+
+        if (null === $position) {
+            return;
+        }
+
+        if (\count($this->pending) > 100) {
+            $this->pending = array_filter($this->pending, static fn (array $item): bool => null !== $item[0]->get() && $uow->isScheduledForInsert($item[0]->get()));
+        }
+
+        $this->pending[$this->pendingKey($uow, $entity)] = [
+            WeakReference::create($entity),
+            max($position, $this->nextPendingPosition($uow, $entity) - 1),
+        ];
+    }
+
+    private function pendingKey(UnitOfWork $uow, PositionAware $entity): string
+    {
+        $values = [];
+
+        foreach ($entity->getPositionGroup() as $field) {
+            $value = $this->propertyAccessor->getValue($entity, $field);
+            $value = \is_object($value) ? $uow->getSingleIdentifierValue($value) : $value;
+
+            $values[$field] = $value instanceof Stringable ? (string) $value : $value;
+        }
+
+        return \get_class($entity).json_encode($values, JSON_THROW_ON_ERROR);
     }
 
     private function getNextPosition(EntityManagerInterface $em, PositionAware $entity): int
