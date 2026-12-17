@@ -29,6 +29,7 @@ use Nucleos\Doctrine\Tests\Fixtures\Entity\SortableItem;
 use Nucleos\Doctrine\Tests\Fixtures\Entity\TimestampedItem;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * Boots the real kernel, so the listeners are wired through the
@@ -319,6 +320,68 @@ final class ListenerFunctionalTest extends KernelTestCase
         self::assertFalse($repository->find($nullA->getId())?->isActive());
         self::assertTrue($repository->find($nullB->getId())?->isActive());
         self::assertTrue($repository->find($other->getId())?->isActive());
+    }
+
+    public function testUniqueActiveIgnoresUpdatesWithoutRelevantChange(): void
+    {
+        $first = new GroupedActiveItem('x');
+        $first->setActive(true);
+        $this->em->persist($first);
+        $this->em->flush();
+
+        // Simulate inconsistent data: a second active row in the same group.
+        $this->em->getConnection()->insert($this->em->getClassMetadata(GroupedActiveItem::class)->getTableName(), [
+            'id'     => Uuid::v4()->toBinary(),
+            'scope'  => 'x',
+            'active' => 1,
+        ]);
+
+        $first->setPayload('changed');
+        $this->em->flush();
+        $this->em->clear();
+
+        $table = $this->em->getClassMetadata(GroupedActiveItem::class)->getTableName();
+
+        self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM '.$table.' WHERE active = 1'));
+    }
+
+    public function testUniqueActiveDeactivatesOthersOnActivation(): void
+    {
+        $first = new ActiveItem();
+        $first->setActive(true);
+        $second = new ActiveItem();
+        $this->em->persist($first);
+        $this->em->persist($second);
+        $this->em->flush();
+
+        $second->setActive(true);
+        $this->em->flush();
+        $this->em->clear();
+
+        $repository = $this->em->getRepository(ActiveItem::class);
+
+        self::assertFalse($repository->find($first->getId())?->isActive());
+        self::assertTrue($repository->find($second->getId())?->isActive());
+    }
+
+    public function testUniqueActiveDeactivatesOthersOnGroupChange(): void
+    {
+        $inX = new GroupedActiveItem('x');
+        $inX->setActive(true);
+        $inY = new GroupedActiveItem('y');
+        $inY->setActive(true);
+        $this->em->persist($inX);
+        $this->em->persist($inY);
+        $this->em->flush();
+
+        $inY->setScope('x');
+        $this->em->flush();
+        $this->em->clear();
+
+        $repository = $this->em->getRepository(GroupedActiveItem::class);
+
+        self::assertFalse($repository->find($inX->getId())?->isActive());
+        self::assertTrue($repository->find($inY->getId())?->isActive());
     }
 
     /**
