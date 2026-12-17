@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Nucleos\Doctrine\Tests\EventListener\ORM;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
@@ -21,6 +22,7 @@ use Nucleos\Doctrine\EventListener\ORM\LifecycleDateListener;
 use Nucleos\Doctrine\Model\LifecycleAware;
 use Nucleos\Doctrine\Tests\Fixtures\ClassWithAllProperties;
 use Nucleos\Doctrine\Tests\Fixtures\EmptyClass;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\TimestampedItem;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\MockObject\Rule\InvokedCount;
 use PHPUnit\Framework\TestCase;
@@ -31,14 +33,15 @@ final class LifecycleDateListenerTest extends TestCase
 {
     public function testPrePersist(): void
     {
-        $object = $this->createMock(LifecycleAware::class);
-        $object->expects(self::once())->method('setCreatedAt');
-        $object->expects(self::once())->method('setUpdatedAt');
+        $object = new TimestampedItem();
 
         $eventArgs = new PrePersistEventArgs($object, self::createStub(EntityManagerInterface::class));
 
         $listener = new LifecycleDateListener();
         $listener->prePersist($eventArgs);
+
+        self::assertInstanceOf(DateTimeImmutable::class, $object->getCreatedAt());
+        self::assertSame($object->getCreatedAt(), $object->getUpdatedAt());
     }
 
     public function testPrePersistForInvalidClass(): void

@@ -152,6 +152,32 @@ final class ListenerFunctionalTest extends KernelTestCase
         self::assertGreaterThan(new DateTimeImmutable('2000-01-01'), $item->getUpdatedAt());
     }
 
+    public function testUpdatedAtIsWrittenWhenOnlyOtherFieldChanges(): void
+    {
+        $item = new TimestampedItem();
+
+        $this->em->persist($item);
+        $this->em->flush();
+
+        $this->em->getConnection()->executeStatement(
+            'UPDATE acme_timestamped_item SET updated_at = :date',
+            ['date' => '2000-01-01 00:00:00']
+        );
+        $this->em->clear();
+
+        $loaded = $this->em->find(TimestampedItem::class, $item->getId());
+        self::assertInstanceOf(TimestampedItem::class, $loaded);
+
+        $loaded->setConfirmed(true);
+        $this->em->flush();
+        $this->em->clear();
+
+        $reloaded = $this->em->find(TimestampedItem::class, $item->getId());
+
+        self::assertInstanceOf(TimestampedItem::class, $reloaded);
+        self::assertGreaterThan(new DateTimeImmutable('2000-01-01'), $reloaded->getUpdatedAt());
+    }
+
     public function testSortableAssignsIncreasingPositions(): void
     {
         $items = [new SortableItem(), new SortableItem(), new SortableItem()];
