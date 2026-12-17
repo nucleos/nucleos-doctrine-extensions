@@ -29,6 +29,7 @@ use Nucleos\Doctrine\Tests\Fixtures\Entity\GeneratedActiveItem;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use stdClass;
+use Symfony\Component\VarExporter\LazyGhostTrait;
 
 final class UniqueActiveListenerTest extends TestCase
 {
@@ -152,7 +153,7 @@ final class UniqueActiveListenerTest extends TestCase
         $eventManager->addEventListener([Events::prePersist, Events::preUpdate, Events::loadClassMetadata], $listener);
 
         $config = ORMSetup::createAttributeMetadataConfiguration([\dirname(__DIR__, 2).'/Fixtures/Entity'], true);
-        if (\PHP_VERSION_ID >= 80400) {
+        if (!trait_exists(LazyGhostTrait::class)) {
             $config->enableNativeLazyObjects(true);
         }
 
