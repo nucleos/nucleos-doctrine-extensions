@@ -11,14 +11,21 @@ declare(strict_types=1);
 
 namespace Nucleos\Doctrine\Tests\EventListener\ORM;
 
+use Doctrine\Common\EventManager;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LoadClassMetadataEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
+use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\ClassMetadata;
+use Doctrine\ORM\ORMSetup;
+use Doctrine\ORM\Tools\SchemaTool;
 use Nucleos\Doctrine\EventListener\ORM\UniqueActiveListener;
 use Nucleos\Doctrine\Tests\Fixtures\ClassWithAllProperties;
 use Nucleos\Doctrine\Tests\Fixtures\EmptyClass;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\GeneratedActiveItem;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use stdClass;
@@ -136,5 +143,42 @@ final class UniqueActiveListenerTest extends TestCase
 
         $listener = new UniqueActiveListener();
         $listener->loadClassMetadata($eventArgs);
+    }
+
+    public function testPrePersistWithGeneratedIdDeactivatesOthers(): void
+    {
+        $listener     = new UniqueActiveListener();
+        $eventManager = new EventManager();
+        $eventManager->addEventListener([Events::prePersist, Events::preUpdate, Events::loadClassMetadata], $listener);
+
+        $config = ORMSetup::createAttributeMetadataConfiguration([\dirname(__DIR__, 2).'/Fixtures/Entity'], true);
+        if (\PHP_VERSION_ID >= 80400) {
+            $config->enableNativeLazyObjects(true);
+        }
+
+        $em = new EntityManager(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), $config, $eventManager);
+
+        (new SchemaTool($em))->createSchema([$em->getClassMetadata(GeneratedActiveItem::class)]);
+
+        $first = new GeneratedActiveItem();
+        $first->setActive(true);
+        $em->persist($first);
+        $em->flush();
+
+        $second = new GeneratedActiveItem();
+        $second->setActive(true);
+        $em->persist($second);
+        $em->flush();
+        $em->clear();
+
+        $repository = $em->getRepository(GeneratedActiveItem::class);
+
+        $reloadedFirst  = $repository->find($first->getId());
+        $reloadedSecond = $repository->find($second->getId());
+
+        self::assertInstanceOf(GeneratedActiveItem::class, $reloadedFirst);
+        self::assertInstanceOf(GeneratedActiveItem::class, $reloadedSecond);
+        self::assertFalse($reloadedFirst->isActive());
+        self::assertTrue($reloadedSecond->isActive());
     }
 }
