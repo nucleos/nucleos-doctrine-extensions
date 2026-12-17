@@ -1,0 +1,202 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * (c) Christian Gripp <mail@core23.de>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Nucleos\Doctrine\Tests\Functional;
+
+use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Events;
+use Doctrine\ORM\Tools\SchemaTool;
+use Nucleos\Doctrine\EventListener\ORM\ConfirmableListener;
+use Nucleos\Doctrine\EventListener\ORM\DeletableListener;
+use Nucleos\Doctrine\EventListener\ORM\LifecycleDateListener;
+use Nucleos\Doctrine\EventListener\ORM\SortableListener;
+use Nucleos\Doctrine\EventListener\ORM\TablePrefixEventListener;
+use Nucleos\Doctrine\EventListener\ORM\UniqueActiveListener;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\ActiveItem;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\SortableItem;
+use Nucleos\Doctrine\Tests\Fixtures\Entity\TimestampedItem;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+
+/**
+ * Boots the real kernel, so the listeners are wired through the
+ * doctrine.event_listener tags and not through getSubscribedEvents().
+ */
+final class ListenerFunctionalTest extends KernelTestCase
+{
+    private EntityManagerInterface $em;
+
+    protected function setUp(): void
+    {
+        self::bootKernel();
+
+        $em = self::getContainer()->get('doctrine')->getManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $em);
+
+        $this->em = $em;
+
+        $tool    = new SchemaTool($em);
+        $classes = $em->getMetadataFactory()->getAllMetadata();
+
+        $tool->dropSchema($classes);
+        $tool->createSchema($classes);
+    }
+
+    protected function tearDown(): void
+    {
+        (new SchemaTool($this->em))->dropSchema($this->em->getMetadataFactory()->getAllMetadata());
+
+        parent::tearDown();
+    }
+
+    /**
+     * @return iterable<string, array{string, class-string, list<string>}>
+     */
+    public static function provideListenerRegistrations(): iterable
+    {
+        yield 'confirmable' => [ConfirmableListener::class, [Events::loadClassMetadata]];
+        yield 'deletable' => [DeletableListener::class, [Events::loadClassMetadata]];
+        yield 'lifecycle' => [LifecycleDateListener::class, [Events::prePersist, Events::preUpdate, Events::loadClassMetadata]];
+        yield 'sortable' => [SortableListener::class, [Events::prePersist, Events::preUpdate, Events::preRemove, Events::loadClassMetadata]];
+        yield 'unique active' => [UniqueActiveListener::class, [Events::prePersist, Events::preUpdate, Events::loadClassMetadata]];
+        yield 'table prefix' => [TablePrefixEventListener::class, [Events::loadClassMetadata]];
+    }
+
+    /**
+     * @param class-string $listener
+     * @param list<string> $events
+     */
+    #[DataProvider('provideListenerRegistrations')]
+    public function testListenerIsRegisteredForEvents(string $listener, array $events): void
+    {
+        $eventManager = $this->em->getEventManager();
+
+        foreach ($events as $event) {
+            $found = false;
+            foreach ($eventManager->getListeners($event) as $registered) {
+                $found = $found || $registered instanceof $listener;
+            }
+
+            self::assertTrue($found, \sprintf('%s is not registered for "%s"', $listener, $event));
+        }
+    }
+
+    public function testTablePrefixIsApplied(): void
+    {
+        self::assertSame('acme_timestamped_item', $this->em->getClassMetadata(TimestampedItem::class)->getTableName());
+    }
+
+    public function testLifecycleFieldsAreMappedAndSet(): void
+    {
+        $item = new TimestampedItem();
+
+        $this->em->persist($item);
+        $this->em->flush();
+        $this->em->clear();
+
+        $loaded = $this->em->find(TimestampedItem::class, $item->getId());
+
+        self::assertInstanceOf(TimestampedItem::class, $loaded);
+        self::assertInstanceOf(DateTimeImmutable::class, $loaded->getCreatedAt());
+        self::assertInstanceOf(DateTimeImmutable::class, $loaded->getUpdatedAt());
+        self::assertFalse($loaded->isConfirmed());
+        self::assertFalse($loaded->isDeleted());
+    }
+
+    public function testConfirmedAndDeletedAreMapped(): void
+    {
+        $item = new TimestampedItem();
+        $item->setConfirmed(true);
+        $item->setDeleted(true);
+
+        $this->em->persist($item);
+        $this->em->flush();
+        $this->em->clear();
+
+        $loaded = $this->em->find(TimestampedItem::class, $item->getId());
+
+        self::assertInstanceOf(TimestampedItem::class, $loaded);
+        self::assertTrue($loaded->isConfirmed());
+        self::assertTrue($loaded->isDeleted());
+    }
+
+    public function testUpdatedAtChangesOnUpdate(): void
+    {
+        $item = new TimestampedItem();
+
+        $this->em->persist($item);
+        $this->em->flush();
+
+        $item->setUpdatedAt(new DateTimeImmutable('2000-01-01'));
+        $item->setConfirmed(true);
+        $this->em->flush();
+
+        self::assertGreaterThan(new DateTimeImmutable('2000-01-01'), $item->getUpdatedAt());
+    }
+
+    public function testSortableAssignsIncreasingPositions(): void
+    {
+        $items = [new SortableItem(), new SortableItem(), new SortableItem()];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+            $this->em->flush();
+        }
+
+        self::assertSame([0, 1, 2], array_map(static fn (SortableItem $i): ?int => $i->getPosition(), $items));
+    }
+
+    public function testSortableCompactsPositionsOnRemove(): void
+    {
+        $items = [new SortableItem(), new SortableItem(), new SortableItem()];
+
+        foreach ($items as $item) {
+            $this->em->persist($item);
+            $this->em->flush();
+        }
+
+        $this->em->remove($items[0]);
+        $this->em->flush();
+        $this->em->clear();
+
+        $positions = array_map(
+            static fn (SortableItem $i): ?int => $i->getPosition(),
+            $this->em->getRepository(SortableItem::class)->findBy([], ['position' => 'ASC'])
+        );
+
+        self::assertSame([0, 1], $positions);
+    }
+
+    public function testUniqueActiveDeactivatesOthers(): void
+    {
+        $first = new ActiveItem();
+        $first->setActive(true);
+        $this->em->persist($first);
+        $this->em->flush();
+
+        $second = new ActiveItem();
+        $second->setActive(true);
+        $this->em->persist($second);
+        $this->em->flush();
+        $this->em->clear();
+
+        $repository = $this->em->getRepository(ActiveItem::class);
+
+        $reloadedFirst  = $repository->find($first->getId());
+        $reloadedSecond = $repository->find($second->getId());
+
+        self::assertInstanceOf(ActiveItem::class, $reloadedFirst);
+        self::assertInstanceOf(ActiveItem::class, $reloadedSecond);
+        self::assertFalse($reloadedFirst->isActive());
+        self::assertTrue($reloadedSecond->isActive());
+    }
+}
